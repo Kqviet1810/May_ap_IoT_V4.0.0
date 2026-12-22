@@ -100,7 +100,7 @@ class Controller {
   void reset() {
     state_ = StIdle; pv_ = NAN; sp_ = 37.5f; cap_ = 100.0f;
     kAir_ = KAIR_START; tau_ = TAU_PRIOR; hold_ = HOLD_PRIOR_OF_CAP * 100.0f; holdSrc_ = 0U;
-    identified_ = tauMeasured_ = door_ = wasLive_ = doorLatch_ = nearSeen_ = kAirMeasured_ = false; latchT_ = 0.0f;
+    identified_ = tauMeasured_ = stuck_ = door_ = wasLive_ = doorLatch_ = nearSeen_ = kAirMeasured_ = false; latchT_ = 0.0f;
     lead_ = slope_ = lsSlope_ = lsSigma_ = 0.0f; sigma_ = 0.02f; boostOff();
     histHead_ = histCount_ = 0U; liveS_ = secAcc_ = lastCmd_ = 0.0f;
     swOn_ = false; swPv0_ = swT_ = 0.0f;
@@ -286,13 +286,17 @@ class Controller {
   // THE writer of hold: a disturbance observer. A model of PV is driven by the power that has reached the oven (the command one transit time ago);
   // the error between the measured and the model PV corrects the model, the load (hold) and the load's rate of change. Three poles at 1/(1.5 tau)
   // (a ramp of load - cold eggs, the walls giving back heat - is followed without a standing error), the rate leaks away over 8 tau so that it does not
-  // wander when nothing supports it. The estimate is held while the door is open or PV is far from SV (the load is then not what the error is about: a cold tray
+  // wander when nothing supports it. The estimate is held while the door is open or PV is far from SV (unless the oven stands stuck under SV, below) (the load is then not what the error is about: a cold tray
   // learned as hold is an overshoot of several degrees when it has warmed up - closed-loop rig), or the exhaust fan runs. While the oven does not follow (g > 1) it
   // learns g times as fast.
   void observe() {
     const uint16_t delay = static_cast<uint16_t>(tau_ + 0.5f);
     if (histCount_ < static_cast<uint16_t>(delay + 2U) || !std::isfinite(pv_)) { pm_ = pv_; return; }
-    if (!std::isfinite(pm_) || door_ || doorLatch_ || ventFan_ || std::fabs(sp_ - pv_) > 2.0f * farBand_) { pm_ = pv_; rate_ = 0.0f; return; }
+    // The distance gate must not lock a wrong hold in: far under SV, not following (g > 1, see progress()) and the heater not at its ceiling means the hold
+    // estimate itself is what keeps the oven there (the phantom heat "in flight" cancels the error). Log of 22/12: 36.3 of 37.4 for 46 min, hold frozen at 16 %.
+    const bool stuckUnder = g_ > 1.0f && sp_ - pv_ > 0.0f && lastCmd_ < 0.95f * cap_;
+    if (stuckUnder) stuck_ = true;
+    if (!std::isfinite(pm_) || door_ || doorLatch_ || ventFan_ || (std::fabs(sp_ - pv_) > 2.0f * farBand_ && !stuckUnder)) { pm_ = pv_; rate_ = 0.0f; return; }
     const float u = uAge(delay);
     const float w = 1.0f / (OBS_POLE_TAU * tau_);
     const float err = pv_ - pm_;
@@ -349,7 +353,7 @@ class Controller {
   // limit - door recoveries overshot by 1.3 degC; fleet of the closed-loop rig, door 2 min: worst overshoot 1.27 -> 0.48.)
   // Transit time by stopwatch on a clean start: full power from a PV that is not moving, far under SV, until PV has risen by what the noise allows to trust.
   void stopwatch(float e, bool ok) {
-    if (tauMeasured_ || !ok) { swOn_ = false; return; }
+    if (tauMeasured_ || stuck_ || !ok) { swOn_ = false; return; }      // an oven that stood stuck is not a clean start: the flat PV would be read as delay
     if (!swOn_) {
       if (e >= farBand_ && lastCmd_ >= 0.8f * cap_ && std::fabs(lsSlope_) <= 3.0f * lsSigma_ && liveS_ > 5.0f) { swOn_ = true; swPv0_ = pv_; swT_ = 0.0f; }
       return;
@@ -367,7 +371,7 @@ class Controller {
   float epMax_ = 0.0f; bool epFresh_ = true; float latchT_ = 0.0f; bool doorLatch_ = false, nearSeen_ = false; float pm_ = NAN, rate_ = 0.0f;
   bool zz_ = false, ventFan_ = false;
   float g_ = 1.0f, eWin0_ = NAN, winT_ = 0.0f; uint8_t stalls_ = 0U;
-  bool identified_ = false, tauMeasured_ = false, door_ = false, wasLive_ = false, kAirMeasured_ = false;
+  bool identified_ = false, tauMeasured_ = false, door_ = false, wasLive_ = false, kAirMeasured_ = false, stuck_ = false;
   float lead_ = 0.0f, slope_ = 0.0f, lsSlope_ = 0.0f, lsSigma_ = 0.0f, sigma_ = 0.02f;
   float inflightMax_ = 1.0f, farBand_ = 0.5f, nearBand_ = 0.15f, kn_ = 30.0f;
   float liveS_ = 0.0f, secAcc_ = 0.0f, lastCmd_ = 0.0f;

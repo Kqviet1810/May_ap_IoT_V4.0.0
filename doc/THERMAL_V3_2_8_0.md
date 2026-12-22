@@ -100,3 +100,12 @@ Only the NOISE of E111 (High) and E112 (Emergency) changed (`alarm_sound.h`, `te
 * Manual entry. HMI NANG CAO > GIA NHIET > "He so heater": TU DONG, or 0.6 / 0.8 / 1.0 / 1.4 / 2.0 / 3.0 / 5.0 (x1e-4 degC/s per %). Stored in bits 5-7 of the schema-13 byte of the config record (old records read automatic, old firmware ignores the bits); SETTINGS row 56 appended, so no index moves. It is the starting value: the next measured climb replaces it. Back to TU DONG gives back the kept number. "Xoa du lieu hoc nhiet" also erases the record.
 * NOT taken from 2.9.1: the scheduled-fan feed-forward and its learned fan loss (`ff`, `fanOnInS` / `fanOffInS`, `fanW_`, `measureFan`), the changed heat-in-flight sum, the 10-minute NVS record. They change the control law on every cycle; only the restart value is changed here.
 * Measured and NOT done. A continuous kAir estimator (regression of PV slope on the delayed power, every 10 s, replaced by the saved number on a climb): it cut the owner's door case from 34 to 23 minutes, but broke 14 limits of the 35-oven family where the saved climb number is right, did not stop the three hunting ovens (kAir learned 3.0 - 4.0e-4 against about 5e-4) and drove one slow oven (delay 180 s, wrong transit time assumed) to kAir 4e-5, 49 % hold and +3.3 degC over SV. The regression is biased by the transit time it assumes; the climb measurement is not.
+
+## 3.1.4: a wrong hold level can no longer lock the oven under SV
+
+* Seen (log of 22/12/2026): 36.3 of 37.4 degC for 46 minutes, request about 53 %, `hold_pct` 16 % throughout, 7 stalled windows, gain at its maximum.
+* Cause: the disturbance observer is off when PV is farther than `2 x farBand` from SV (1.01 degC here, the error was 1.1). `hold` could not be learned, and the heat
+  "in flight" derived from the wrong `hold` cancelled the error.
+* Change: the gate is lifted while the oven does not follow (g > 1), stands under SV and the heater is under its ceiling. After such a stall the transit-time stopwatch
+  is off until the next restart (a PV standing flat is not a clean start; it read 225 s for a 150 s oven and the oven then hunted).
+* Test: `tests/thermal-stuck-hold.cpp` (hold needed 45 .. 70 %). Model only, not yet run on a machine.

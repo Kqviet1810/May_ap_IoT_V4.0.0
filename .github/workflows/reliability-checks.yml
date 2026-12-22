@@ -161,6 +161,11 @@ jobs:
           g++ -std=c++11 -Wall -Wextra -Werror tests/thermal-v3.cpp -o /tmp/mayap-thermal-v3-test
           /tmp/mayap-thermal-v3-test
 
+      - name: "A stall just past the observer's distance gate is learned out (log of 22/12: 36.3 of 37.4 for 46 min)"
+        run: |
+          g++ -std=c++11 -O2 -Wall -Wextra -Werror tests/thermal-stuck-hold.cpp -o /tmp/mayap-thermal-stuck-hold
+          /tmp/mayap-thermal-stuck-hold
+
       - name: "Hold keeper (hold_keep.h): the record, the ring of the EEPROM (torn write, wrap, clear, failures), when a quiet oven is written, when the hold is used again (20 minutes), and the wear of the busiest cell in 20 years"
         run: |
           g++ -std=c++11 -O2 -Wall -Wextra -Werror tests/hold-keep.cpp -o /tmp/mayap-hold-keep
